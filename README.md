@@ -72,37 +72,8 @@ Swim between eight different areas, each with its own look and its own fish:
 
 ---
 
-## Running the project
-
-1. Install **Unity 6000.6.8f1** (or a close Unity 6 version) through Unity Hub.
-2. Clone this repo and open the folder in Unity Hub.
-3. Open `Assets/Scenes/FishTank.unity` and press **Play**.
-
-Built with the **Universal Render Pipeline** and the **Input System** package.
-
-### Builds
-- **WebGL**: the web build lives in [`docs/`](docs/), so it can be served by GitHub Pages.
-- **Android**: there's a build helper in [`Assets/FishTank/Editor/AndroidBuild.cs`](Assets/FishTank/Editor/AndroidBuild.cs). Phones get touch controls automatically.
-
-### Where the code is
-All the game scripts are in [`Assets/FishTank/Scripts/`](Assets/FishTank/Scripts/):
-
-| Script | What it does |
-|---|---|
-| `GameManager.cs` | Rules, levels, lives, score, frenzy and power-ups |
-| `PlayerFish.cs` | Your fish and its controls |
-| `AIFish.cs` | How the other fish swim, school, hunt and lunge |
-| `FishSpawner.cs` | Fills each area with the right fish |
-| `Missions.cs` | The mission system |
-| `World.cs` | The ocean's areas and boundaries |
-| `Hud.cs` | Score, bars, missions panel and how-to-play screen |
-| `Juice.cs` | The effects that make eating feel good |
-| `CameraRig.cs` | The camera that follows you |
-
----
-
 ## License
 
 © 2026 Michal Rabinovich. All rights reserved.
 
-You're welcome to play the game and look through the code. Please don't copy, change, redistribute or reuse any part of this project, including the code, models, art and other assets, without written permission. See [LICENSE](LICENSE).
+You're welcome to play the game. Please don't copy, change, redistribute or reuse any part of this project, including the code, models, art and other assets, without written permission. See [LICENSE](LICENSE).
