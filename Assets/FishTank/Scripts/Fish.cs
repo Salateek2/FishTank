@@ -14,9 +14,44 @@ namespace FishTank
     ///   Flip   - only rolls round X: half a barrel roll so the belly stays down when heading left
     ///   Model  - fixed quarter turn that lines the prefab's nose (+Z) up with the root's +X
     /// </summary>
+    /// <summary>What makes a species behave differently from the rest.</summary>
+    public enum FishTrait
+    {
+        None,
+        /// <summary>Blows itself up into a spiky ball when something that could eat it comes close.</summary>
+        Puffer,
+        /// <summary>Eating it hurts: the player shrinks instead of growing.</summary>
+        Poison,
+        /// <summary>Swims in a tight group.</summary>
+        School,
+        /// <summary>Hunts in a small pack.</summary>
+        Pack,
+        /// <summary>Charges from a long way off, fast and far, after a long wind-up.</summary>
+        Charger,
+        /// <summary>Hangs almost still behind a glowing lure and snaps at whatever comes to look.</summary>
+        Lure
+    }
+
     public class Fish : MonoBehaviour
     {
         public static readonly List<Fish> All = new List<Fish>();
+
+        /// <summary>Traits go by species name, so the prefabs never need rebuilding to change them.</summary>
+        public static FishTrait TraitOf(string species)
+        {
+            switch (species)
+            {
+                case "Puffer": return FishTrait.Puffer;
+                case "Lionfish":
+                case "BlackLionFish": return FishTrait.Poison;
+                case "Tetra":
+                case "CardinalFish": return FishTrait.School;
+                case "Piranha": return FishTrait.Pack;
+                case "Swordfish": return FishTrait.Charger;
+                case "Anglerfish": return FishTrait.Lure;
+                default: return FishTrait.None;
+            }
+        }
 
         static readonly int SwimSpeedId = Animator.StringToHash("SwimSpeed");
         static readonly int AttackId = Animator.StringToHash("Attack");
@@ -38,6 +73,14 @@ namespace FishTank
 
         [HideInInspector] public Vector3 Velocity;
         [HideInInspector] public bool destroyWhenEaten = true;
+        /// <summary>How blown up a puffer is, 0..1. Set by its AI.</summary>
+        [HideInInspector] public float Puff;
+        /// <summary>True while a predator is winding up or lunging at the player. Set by its AI.</summary>
+        [HideInInspector] public bool Threatening;
+
+        public FishTrait Trait { get; private set; }
+        /// <summary>Too prickly to eat right now.</summary>
+        public bool Spiky => Puff > 0.4f;
 
         public float Size { get; private set; } = 1f;
         public float TargetSize { get; private set; } = 1f;
@@ -46,19 +89,21 @@ namespace FishTank
         public Vector3 Position => transform.position;
         public Vector3 Forward => Quaternion.Euler(0f, 0f, aim) * Vector3.right;
         public Vector3 MouthPosition => Position + Forward * (0.4f * Size);
-        public float Radius => Size * (0.5f + bodyHalfHeight) * 0.4f;
+        public float Radius => Size * (0.5f + bodyHalfHeight) * 0.4f * (1f + 0.6f * Puff);
 
         float aim;          // nose direction on screen, degrees round Z: 0 = right, 90 = up
         float wantAim;
         float roll;         // 0 = heading right, -180 = heading left (turns its back to the camera on the way)
         bool facingLeft;
         float punch;
+        float shownPuff;
         Transform flip;
         Renderer[] renderers;
 
         void Awake()
         {
             BuildHierarchy();
+            Trait = TraitOf(speciesName);
             renderers = GetComponentsInChildren<Renderer>(true);
         }
 
@@ -175,7 +220,7 @@ namespace FishTank
             if (resizing)
                 Size = Mathf.MoveTowards(Size, TargetSize, growSpeed * Mathf.Max(0.3f, Size) * dt);
 
-            if (resizing || punch > 0f)
+            if (resizing || punch > 0f || !Mathf.Approximately(Puff, shownPuff))
             {
                 // Gulp: the body bulges and shortens for a moment (root X is the fish's length).
                 float bulge = 0f;
@@ -184,8 +229,12 @@ namespace FishTank
                     punch = Mathf.Max(0f, punch - dt / 0.22f);
                     bulge = Mathf.Sin(punch * Mathf.PI);
                 }
-                transform.localScale = new Vector3(
-                    Size * (1f - 0.18f * bulge), Size * (1f + 0.3f * bulge), Size * (1f + 0.3f * bulge));
+
+                // A puffed-up puffer is nearly a ball: much fatter, only a little longer.
+                shownPuff = Puff;
+                float length = Size * (1f - 0.18f * bulge) * (1f + 0.15f * Puff);
+                float girth = Size * (1f + 0.3f * bulge) * (1f + 0.9f * Puff);
+                transform.localScale = new Vector3(length, girth, girth);
             }
 
             float speed = Velocity.magnitude;

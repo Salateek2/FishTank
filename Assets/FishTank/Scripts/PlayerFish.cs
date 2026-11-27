@@ -44,6 +44,8 @@ namespace FishTank
         float boostRestAt;
         float nextTrailTime;
         bool useMouse;
+        float knockedUntil;
+        float slowUntil;
 
         public float MaxSpeed => baseSpeed + speedPerSize * fish.Size;
         public bool IsBoosting => boosting;
@@ -61,6 +63,18 @@ namespace FishTank
             if (boost > 0.2f) boostEmptied = false;
         }
 
+        /// <summary>Thrown back out of control for a moment, e.g. off a puffer's spikes.</summary>
+        public void Knock(Vector3 direction)
+        {
+            if (direction.sqrMagnitude < 1e-6f) direction = Vector3.up;
+            headingAngle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+            speed = MaxSpeed * 1.6f;
+            knockedUntil = Time.time + 0.3f;
+        }
+
+        /// <summary>Swims sluggishly for a while, e.g. after eating something poisonous.</summary>
+        public void Slow(float seconds) => slowUntil = Time.time + seconds;
+
         void Update()
         {
             var gm = GameManager.Instance;
@@ -71,12 +85,16 @@ namespace FishTank
                 return;
             }
 
+            if (gm.Paused) return;
+
             float dt = Time.deltaTime;
             bool playing = gm.State == GameState.Playing;
             float max = MaxSpeed;
+            if (Time.time < slowUntil) max *= 0.6f;
+            if (gm.Frenzy) max *= 1.15f;
 
             // x = right on screen, y = up; length 0..1 is how hard the player is pushing.
-            Vector2 steer = playing ? ReadSteer() : Vector2.zero;
+            Vector2 steer = playing && Time.time >= knockedUntil ? ReadSteer() : Vector2.zero;
             float push = steer.magnitude;
 
             UpdateBoost(gm, playing && push > 0.05f, dt);
@@ -123,7 +141,14 @@ namespace FishTank
             bool was = boosting;
             boosting = held && boost > 0f && !boostEmptied;
 
-            if (boosting)
+            if (gm.UnlimitedBoost)
+            {
+                // A feeding frenzy (or the rush power-up) never runs out of breath.
+                boost = 1f;
+                boostEmptied = false;
+                if (boosting && !was) gm.OnPlayerDashed(-fish.Forward);
+            }
+            else if (boosting)
             {
                 boost = Mathf.Max(0f, boost - dt / boostSeconds);
                 boostRestAt = Time.time + 0.4f;

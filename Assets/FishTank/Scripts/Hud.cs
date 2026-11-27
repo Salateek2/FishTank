@@ -28,6 +28,15 @@ namespace FishTank
         RectTransform newGameButton;
         Image newGameImage;
         float buttonScale = 1f;
+        static readonly Color HowToColor = new Color(0.1f, 0.55f, 0.75f, 1f);
+        static readonly Color HowToHoverColor = new Color(0.25f, 0.72f, 0.92f, 1f);
+        /// <summary>Phone or tablet (the Android app, or the web build in a mobile browser): show touch help only.</summary>
+        static bool Mobile => Application.isMobilePlatform;
+
+        RectTransform howToButton;
+        Image howToImage;
+        GameObject howToGroup;
+        float howToScale = 1f;
 
         Font font;
         GameObject comboGroup;
@@ -37,6 +46,23 @@ namespace FishTank
         float comboPunch;
         RectTransform dashFill;
         Image dashImage;
+        static readonly Color FrenzyColor = new Color(1f, 0.45f, 0.1f, 1f);
+        RectTransform frenzyFill;
+        Image frenzyImage;
+        Image frenzyTint;
+        Text frenzyLabel;
+        RectTransform growthBar;
+        Text levelText;
+        Text missionText;
+        Text powerUpText;
+        Text bestText;
+        RectTransform menuButton;
+        GameObject panelGroup;
+        Text panelStats;
+        Text panelCompleted;
+        readonly Text[] panelTitles = new Text[Missions.Slots];
+        readonly Text[] panelRewards = new Text[Missions.Slots];
+        readonly RectTransform[] panelFills = new RectTransform[Missions.Slots];
         RectTransform markerRoot;
         readonly List<Image> markers = new List<Image>();
 
@@ -81,6 +107,31 @@ namespace FishTank
             // Growth bar: how close the player is to ruling the tank.
             var bar = MakeRect(hudRoot, "Growth", new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(520f, 28f));
             bar.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.45f);
+            growthBar = bar;
+
+            // Current level, above the growth bar.
+            levelText = MakeText(hudRoot, font, "Level", new Vector2(0.5f, 1f), new Vector2(0f, -4f),
+                new Vector2(520f, 34f), 26, TextAnchor.MiddleCenter);
+
+            // The three missions in hand, down the left side.
+            missionText = MakeText(hudRoot, font, "Missions", new Vector2(0f, 1f), new Vector2(40f, -150f),
+                new Vector2(760f, 200f), 28, TextAnchor.UpperLeft);
+
+            // Opens the missions panel; the same as pressing Tab, for touch screens and mice.
+            menuButton = MakeRect(hudRoot, "MenuButton", new Vector2(1f, 1f), new Vector2(-40f, -100f),
+                new Vector2(260f, 54f));
+            var menuImage = menuButton.gameObject.AddComponent<Image>();
+            menuImage.color = new Color(0f, 0f, 0f, 0.45f);
+            menuImage.raycastTarget = false;
+            var menuLabel = MakeText(menuButton, font, "Label", new Vector2(0.5f, 0.5f), Vector2.zero,
+                new Vector2(260f, 54f), 26, TextAnchor.MiddleCenter);
+            menuLabel.text = Mobile ? "MISSIONS" : "MISSIONS  [Tab]";
+
+            // Power-ups that are running, above the frenzy bar.
+            powerUpText = MakeText(hudRoot, font, "PowerUps", new Vector2(0.5f, 0f), new Vector2(0f, 162f),
+                new Vector2(1000f, 40f), 30, TextAnchor.MiddleCenter);
+            powerUpText.color = new Color(0.4f, 0.95f, 1f, 1f);
+            powerUpText.text = string.Empty;
 
             var fillGo = new GameObject("Fill", typeof(RectTransform));
             growthFill = fillGo.GetComponent<RectTransform>();
@@ -108,6 +159,20 @@ namespace FishTank
             dashFill = MakeBar(hudRoot, "Dash", new Vector2(0.5f, 0f), new Vector2(0f, 36f),
                 new Vector2(220f, 14f), DashReadyColor, out dashImage);
 
+            // Frenzy bar, just above the boost bar: fills as you eat, then drains while the frenzy lasts.
+            frenzyLabel = MakeText(hudRoot, font, "FrenzyLabel", new Vector2(0.5f, 0f), new Vector2(0f, 122f),
+                new Vector2(500f, 40f), 28, TextAnchor.MiddleCenter);
+            frenzyLabel.text = "FRENZY";
+            frenzyFill = MakeBar(hudRoot, "Frenzy", new Vector2(0.5f, 0f), new Vector2(0f, 100f),
+                new Vector2(320f, 16f), FrenzyColor, out frenzyImage);
+
+            // Warm wash over the whole screen while a frenzy is on. First child, so it sits behind the rest.
+            var tint = MakeStretch(hudRoot, "FrenzyTint");
+            tint.SetAsFirstSibling();
+            frenzyTint = tint.gameObject.AddComponent<Image>();
+            frenzyTint.color = Color.clear;
+            frenzyTint.raycastTarget = false;
+
             // ---- Title screen (the live tank keeps swimming behind it) ----
             var titleRoot = MakeStretch(root, "Title");
             titleGroup = titleRoot.gameObject;
@@ -133,17 +198,235 @@ namespace FishTank
                 new Vector2(520f, 130f), 64, TextAnchor.MiddleCenter);
             label.text = "NEW GAME";
 
-            var hint = MakeText(titleRoot, font, "Hint", new Vector2(0.5f, 0f), new Vector2(0f, 50f),
-                new Vector2(1700f, 60f), 34, TextAnchor.MiddleCenter);
-            hint.text = "Swim: your fish follows the mouse (or drag on touch, or WASD)     " +
-                        "Boost: hold click / Space";
-            hint.color = new Color(1f, 1f, 1f, 0.8f);
+            // Smaller button under NEW GAME that opens the how-to-play screen.
+            howToButton = MakeRect(titleRoot, "HowToPlay", new Vector2(0.5f, 0.5f), new Vector2(0f, -395f),
+                new Vector2(420f, 90f));
+            howToImage = howToButton.gameObject.AddComponent<Image>();
+            howToImage.color = HowToColor;
+            howToImage.raycastTarget = false;
+            var howToLabel = MakeText(howToButton, font, "Label", new Vector2(0.5f, 0.5f), Vector2.zero,
+                new Vector2(420f, 90f), 40, TextAnchor.MiddleCenter);
+            howToLabel.text = Mobile ? "HOW TO PLAY" : "HOW TO PLAY  [H]";
+
+            bestText = MakeText(titleRoot, font, "Best", new Vector2(0.5f, 0.5f), new Vector2(0f, -130f),
+                new Vector2(900f, 60f), 40, TextAnchor.MiddleCenter);
+            bestText.color = new Color(1f, 0.88f, 0.4f, 1f);
+            bestText.text = string.Empty;
 
             titleGroup.SetActive(false);
+
+            BuildHowTo(root);
+            BuildPanel(root);
 
             // ---- Centre message (game over, win, errors), drawn on top ----
             messageText = MakeText(root, font, "Message", new Vector2(0.5f, 0.5f), Vector2.zero,
                 new Vector2(1600f, 700f), 56, TextAnchor.MiddleCenter);
+        }
+
+        // ---- How to play (from the title screen): every control and the basic rules.
+        void BuildHowTo(Transform root)
+        {
+            var panel = MakeStretch(root, "HowTo");
+            howToGroup = panel.gameObject;
+            var dim = howToGroup.AddComponent<Image>();
+            dim.color = new Color(0f, 0.06f, 0.14f, 0.92f);
+            dim.raycastTarget = false;
+
+            var centre = new Vector2(0.5f, 0.5f);
+
+            var heading = MakeText(panel, font, "Heading", centre, new Vector2(0f, 450f),
+                new Vector2(1200f, 90f), 72, TextAnchor.MiddleCenter);
+            heading.text = "HOW TO PLAY";
+
+            var goal = MakeText(panel, font, "Goal", centre, new Vector2(0f, 375f),
+                new Vector2(1600f, 50f), 34, TextAnchor.MiddleCenter);
+            goal.text = "Eat smaller fish to grow. Fill the growth bar to rule the tank. Don't get eaten!";
+            goal.color = new Color(1f, 0.88f, 0.4f, 1f);
+
+            // Two columns: controls on the left, what you see in the water on the right.
+            var controlsHead = MakeText(panel, font, "ControlsHead", centre, new Vector2(-430f, 300f),
+                new Vector2(780f, 50f), 42, TextAnchor.MiddleLeft);
+            controlsHead.text = "<color=#FF9919>CONTROLS</color>";
+
+            var controls = MakeText(panel, font, "Controls", centre, new Vector2(-430f, 60f),
+                new Vector2(780f, 420f), 30, TextAnchor.UpperLeft);
+            controls.lineSpacing = 1.2f;
+            controls.text = Mobile
+                ? "<color=#66F2FF>SWIM</color>\n" +
+                  "  Put a finger down anywhere and drag\n" +
+                  "  the way you want to swim\n" +
+                  "  (the further you drag, the faster)\n" +
+                  "<color=#66F2FF>BOOST</color>  (uses the boost bar)\n" +
+                  "  While swimming, hold a second finger\n" +
+                  "  down anywhere\n" +
+                  "<color=#66F2FF>MISSIONS + PAUSE</color>\n" +
+                  "  Tap the MISSIONS button\n" +
+                  "  Tap anywhere to carry on"
+                : "<color=#66F2FF>SWIM</color>\n" +
+                  "  Mouse: your fish chases the cursor\n" +
+                  "  Keys: W A S D  or  arrow keys\n" +
+                  "  Gamepad: left stick\n" +
+                  "<color=#66F2FF>BOOST</color>  (uses the boost bar)\n" +
+                  "  Hold left click, Space or Shift\n" +
+                  "  Gamepad: A / right trigger\n" +
+                  "<color=#66F2FF>MISSIONS + PAUSE</color>\n" +
+                  "  Tab, the MISSIONS button, or gamepad Select\n" +
+                  "  Esc or click to carry on";
+
+            var guideHead = MakeText(panel, font, "GuideHead", centre, new Vector2(430f, 300f),
+                new Vector2(780f, 50f), 42, TextAnchor.MiddleLeft);
+            guideHead.text = "<color=#FF9919>IN THE WATER</color>";
+
+            var guide = MakeText(panel, font, "Guide", centre, new Vector2(430f, 60f),
+                new Vector2(780f, 420f), 30, TextAnchor.UpperLeft);
+            guide.lineSpacing = 1.2f;
+            guide.text =
+                "<color=#66FF80>GREEN</color> marker: food, eat it\n" +
+                "<color=#FF4033>RED</color> marker: danger, swim away\n" +
+                "  Flashing red: it's lunging, dodge sideways or boost\n" +
+                "<color=#CC66FF>PURPLE</color>: lionfish are poison\n" +
+                "<color=#FFE64D>YELLOW</color>: puffers are spiky until they tire\n" +
+                "A glowing pearl in the dark may be an ANGLERFISH\n" +
+                "Eat quickly to chain COMBOS and fill the FRENZY bar,\n" +
+                "  then eat everything while it lasts\n" +
+                "Open chests for <color=#66F2FF>SHIELD</color>, <color=#66F2FF>MAGNET</color> or <color=#66F2FF>RUSH</color>";
+
+            var footer = MakeText(panel, font, "Footer", new Vector2(0.5f, 0f), new Vector2(0f, 50f),
+                new Vector2(1200f, 50f), 30, TextAnchor.MiddleCenter);
+            footer.text = Mobile ? "Tap anywhere to go back" : "Esc, H, Enter or click to go back";
+            footer.color = new Color(1f, 1f, 1f, 0.7f);
+
+            howToGroup.SetActive(false);
+        }
+
+        // ---- Missions panel (Tab): missions, progress and a guide to the fish. The game is paused behind it.
+        void BuildPanel(Transform root)
+        {
+            var panel = MakeStretch(root, "Panel");
+            panelGroup = panel.gameObject;
+            var dim = panelGroup.AddComponent<Image>();
+            dim.color = new Color(0f, 0.06f, 0.14f, 0.85f);
+            dim.raycastTarget = false;
+
+            var centre = new Vector2(0.5f, 0.5f);
+            var gold = new Color(1f, 0.88f, 0.4f, 1f);
+
+            var heading = MakeText(panel, font, "Heading", centre, new Vector2(0f, 440f),
+                new Vector2(1200f, 90f), 72, TextAnchor.MiddleCenter);
+            heading.text = "MISSIONS";
+
+            panelStats = MakeText(panel, font, "Stats", centre, new Vector2(0f, 365f),
+                new Vector2(1500f, 50f), 34, TextAnchor.MiddleCenter);
+            panelStats.color = new Color(1f, 1f, 1f, 0.85f);
+
+            for (int i = 0; i < Missions.Slots; i++)
+            {
+                float y = 260f - i * 115f;
+                panelTitles[i] = MakeText(panel, font, "Mission" + i, centre, new Vector2(0f, y),
+                    new Vector2(1000f, 50f), 40, TextAnchor.MiddleLeft);
+                panelRewards[i] = MakeText(panel, font, "Reward" + i, centre, new Vector2(0f, y),
+                    new Vector2(1000f, 50f), 32, TextAnchor.MiddleRight);
+                panelRewards[i].color = gold;
+                panelFills[i] = MakeBar(panel, "Progress" + i, centre, new Vector2(0f, y - 40f),
+                    new Vector2(1000f, 18f), ButtonColor, out _);
+            }
+
+            panelCompleted = MakeText(panel, font, "Completed", centre, new Vector2(0f, -120f),
+                new Vector2(1500f, 50f), 32, TextAnchor.MiddleCenter);
+            panelCompleted.color = gold;
+
+            var guide = MakeText(panel, font, "Guide", centre, new Vector2(0f, -295f),
+                new Vector2(1500f, 280f), 28, TextAnchor.MiddleCenter);
+            guide.lineSpacing = 1.15f;
+            guide.text =
+                "<color=#66FF80>GREEN</color> food     <color=#FF4033>RED</color> danger: when it flashes, dodge sideways or boost\n" +
+                "<color=#CC66FF>LIONFISH</color> are poison     <color=#FFE64D>PUFFERS</color> are spiky until they tire     " +
+                "TETRAS swim in schools: easy combos\n" +
+                "PIRANHAS hunt in packs     SWORDFISH charge from far away     " +
+                "that glowing pearl in the dark may be an ANGLERFISH\n" +
+                "Chain combos to fill the FRENZY bar, then eat everything\n" +
+                "Chests and missions give <color=#66F2FF>SHIELD</color> (one free escape), " +
+                "<color=#66F2FF>MAGNET</color> (food comes to you) or <color=#66F2FF>RUSH</color> (unlimited boost)";
+
+            var footer = MakeText(panel, font, "Footer", new Vector2(0.5f, 0f), new Vector2(0f, 40f),
+                new Vector2(1200f, 50f), 30, TextAnchor.MiddleCenter);
+            footer.text = "PAUSED     Tab, Esc or tap to carry on";
+            footer.color = new Color(1f, 1f, 1f, 0.7f);
+
+            panelGroup.SetActive(false);
+        }
+
+        /// <summary>Opens or closes the missions panel, filling it in on the way.</summary>
+        public void ShowPanel(bool show, Missions missions, string stats)
+        {
+            panelGroup.SetActive(show);
+            if (!show || missions == null) return;
+
+            panelStats.text = stats;
+            panelCompleted.text = "Missions completed: " + missions.Completed;
+            for (int i = 0; i < Missions.Slots; i++)
+            {
+                Mission m = missions.Active[i];
+                panelTitles[i].text = m.title + "   <size=30><color=#FFE066>" + m.progress + " / " + m.goal + "</color></size>";
+                panelRewards[i].text = "+" + m.points + "  " + m.reward.ToString().ToUpperInvariant();
+                panelFills[i].anchorMax = new Vector2(m.Progress01, 1f);
+            }
+        }
+
+        /// <summary>True on the frame the player asks to open or close the missions panel.</summary>
+        public bool MenuPressed()
+        {
+            bool open = panelGroup.activeSelf;
+
+            var k = Keyboard.current;
+            if (k != null && (k.tabKey.wasPressedThisFrame || (open && k.escapeKey.wasPressedThisFrame))) return true;
+
+            var g = Gamepad.current;
+            if (g != null && (g.selectButton.wasPressedThisFrame || (open && g.buttonEast.wasPressedThisFrame)))
+                return true;
+
+            // Click or tap: the button opens it, anywhere closes it.
+            var p = Pointer.current;
+            if (p == null || !p.press.wasPressedThisFrame) return false;
+            return open || (hudGroup.activeSelf &&
+                            RectTransformUtility.RectangleContainsScreenPoint(menuButton, p.position.ReadValue(), null));
+        }
+
+        /// <summary>The short mission list at the side of the screen.</summary>
+        public void SetMissions(Missions missions)
+        {
+            var text = new System.Text.StringBuilder("MISSIONS");
+            foreach (Mission m in missions.Active)
+            {
+                if (m == null) continue;
+                text.Append("\n<size=24>").Append(m.title).Append("   <color=#FFE066>")
+                    .Append(m.progress).Append(" / ").Append(m.goal).Append("</color></size>");
+            }
+            missionText.text = text.ToString();
+        }
+
+        public void SetPowerUps(string text) => powerUpText.text = text;
+
+        public void SetBest(int best) => bestText.text = best > 0 ? "BEST  " + best : string.Empty;
+
+        public void SetLevel(int level, string name) => levelText.text = "LEVEL " + (level + 1) + "   " + name;
+
+        /// <summary>Marks on the growth bar (0..1 along it) where each level begins.</summary>
+        public void SetLevelTicks(float[] ticks)
+        {
+            foreach (float t in ticks)
+            {
+                if (t <= 0f || t >= 1f) continue;
+                var go = new GameObject("Tick", typeof(RectTransform));
+                var rt = go.GetComponent<RectTransform>();
+                rt.SetParent(growthBar, false);
+                rt.anchorMin = new Vector2(t, 0f);
+                rt.anchorMax = new Vector2(t, 1f);
+                rt.sizeDelta = new Vector2(4f, 0f);
+                var image = go.AddComponent<Image>();
+                image.color = new Color(1f, 1f, 1f, 0.8f);
+                image.raycastTarget = false;
+            }
         }
 
         public void SetScore(int score) => scoreText.text = "Score " + score;
@@ -210,6 +493,25 @@ namespace FishTank
             dashImage.color = ready01 > 0.2f ? DashReadyColor : DashChargingColor;
         }
 
+        /// <summary>Frenzy bar: how full it is (or how much frenzy is left) and whether one is running.</summary>
+        public void SetFrenzy(float fill01, bool active)
+        {
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 12f);
+            frenzyFill.anchorMax = new Vector2(Mathf.Clamp01(fill01), 1f);
+            frenzyImage.color = active ? Color.Lerp(FrenzyColor, Color.white, pulse * 0.6f) : FrenzyColor;
+            frenzyLabel.text = active ? "FRENZY!  EAT EVERYTHING" : "FRENZY";
+            frenzyLabel.color = active ? Color.Lerp(Color.white, FrenzyColor, pulse) : Color.white;
+
+            // The wash flickers faster as the frenzy runs out.
+            float alpha = 0f;
+            if (active)
+            {
+                bool ending = fill01 < 0.25f;
+                alpha = ending ? 0.04f + 0.1f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 22f)) : 0.07f + 0.04f * pulse;
+            }
+            frenzyTint.color = new Color(1f, 0.5f, 0.1f, alpha);
+        }
+
         /// <summary>Floating text (e.g. "+30") that pops up at a world position and drifts away.</summary>
         public void Popup(Vector3 worldPosition, string message, Color color, float scale)
         {
@@ -222,7 +524,7 @@ namespace FishTank
                     (RectTransform)transform, screen, null, out Vector2 local)) return;
 
             var text = MakeText(transform, font, "Popup", new Vector2(0.5f, 0.5f), local,
-                new Vector2(500f, 90f), 54, TextAnchor.MiddleCenter);
+                new Vector2(1000f, 160f), 54, TextAnchor.MiddleCenter);
             text.text = message;
             text.color = color;
             StartCoroutine(AnimatePopup(text, local, scale));
@@ -259,29 +561,54 @@ namespace FishTank
         {
             titleGroup.SetActive(show);
             hudGroup.SetActive(!show);
+            howToGroup.SetActive(false);
         }
 
-        /// <summary>True on the frame the player clicks / taps NEW GAME or confirms with Enter, Space or a gamepad.</summary>
+        /// <summary>
+        /// True on the frame the player clicks / taps NEW GAME or confirms with Enter, Space or a gamepad.
+        /// Also opens and closes the how-to-play screen, which swallows input while it is up.
+        /// </summary>
         public bool NewGamePressed()
         {
             if (!titleGroup.activeSelf) return false;
 
             var k = Keyboard.current;
+            var g = Gamepad.current;
+            var p = Pointer.current;
+            bool clicked = p != null && p.press.wasPressedThisFrame;
+
+            if (howToGroup.activeSelf)
+            {
+                bool close = clicked ||
+                             (k != null && (k.escapeKey.wasPressedThisFrame || k.hKey.wasPressedThisFrame ||
+                                            k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame ||
+                                            k.spaceKey.wasPressedThisFrame || k.backspaceKey.wasPressedThisFrame)) ||
+                             (g != null && (g.buttonEast.wasPressedThisFrame || g.buttonSouth.wasPressedThisFrame ||
+                                            g.buttonNorth.wasPressedThisFrame || g.startButton.wasPressedThisFrame));
+                if (close) howToGroup.SetActive(false);
+                return false;
+            }
+
+            if ((k != null && k.hKey.wasPressedThisFrame) ||
+                (g != null && g.buttonNorth.wasPressedThisFrame) ||
+                (clicked && PointerOver(howToButton)))
+            {
+                howToGroup.SetActive(true);
+                return false;
+            }
+
             if (k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame ||
                               k.spaceKey.wasPressedThisFrame)) return true;
 
-            var g = Gamepad.current;
             if (g != null && (g.buttonSouth.wasPressedThisFrame || g.startButton.wasPressedThisFrame)) return true;
 
-            var p = Pointer.current;
-            return p != null && p.press.wasPressedThisFrame && PointerOverNewGame();
+            return clicked && PointerOver(newGameButton);
         }
 
-        bool PointerOverNewGame()
+        static bool PointerOver(RectTransform rect)
         {
             var p = Pointer.current;
-            return p != null &&
-                   RectTransformUtility.RectangleContainsScreenPoint(newGameButton, p.position.ReadValue(), null);
+            return p != null && RectTransformUtility.RectangleContainsScreenPoint(rect, p.position.ReadValue(), null);
         }
 
         void Update()
@@ -301,11 +628,17 @@ namespace FishTank
             titleText.anchoredPosition = new Vector2(0f, 300f + Mathf.Sin(t * 1.3f) * 12f);
             titleText.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(t * 0.9f) * 1.5f);
 
-            bool hover = PointerOverNewGame();
+            bool covered = howToGroup.activeSelf;
+            bool hover = !covered && PointerOver(newGameButton);
             float wanted = hover ? 1.12f : 1f + Mathf.Sin(t * 3f) * 0.04f;
             buttonScale = Mathf.Lerp(buttonScale, wanted, 1f - Mathf.Exp(-14f * dt));
             newGameButton.localScale = Vector3.one * buttonScale;
             newGameImage.color = hover ? ButtonHoverColor : ButtonColor;
+
+            bool howToHover = !covered && PointerOver(howToButton);
+            howToScale = Mathf.Lerp(howToScale, howToHover ? 1.1f : 1f, 1f - Mathf.Exp(-14f * dt));
+            howToButton.localScale = Vector3.one * howToScale;
+            howToImage.color = howToHover ? HowToHoverColor : HowToColor;
         }
 
         // Fish markers. In open 3D water sizes are hard to compare at a distance, so a diamond floats over:
@@ -331,7 +664,8 @@ namespace FishTank
 
                     bool prey = gm.CanEat(player, f);
                     bool danger = gm.CanEat(f, player);
-                    if (!prey && !danger) continue;
+                    bool spiky = f.Spiky && !prey;
+                    if (!prey && !danger && !spiky) continue;
 
                     bool close = (f.Position - player.Position).magnitude < 4f + 2f * f.Size + 2f * player.Size;
 
@@ -344,10 +678,33 @@ namespace FishTank
 
                     Image marker = GetMarker(used++);
                     marker.rectTransform.anchoredPosition = local + Vector2.up * 20f;
-                    marker.rectTransform.sizeDelta = Vector2.one * (prey ? 11f : close ? 22f : 14f);
-                    marker.color = prey
-                        ? new Color(0.4f, 1f, 0.5f, close ? 0.9f : 0.5f)
-                        : new Color(1f, 0.25f, 0.2f, close ? 0.95f : 0.55f);
+                    // An anglerfish gives nothing away until it strikes: all you see is its lure.
+                    if (f.Trait == FishTrait.Lure && danger && !f.Threatening) continue;
+
+                    if (f.Threatening)
+                    {
+                        // About to lunge, or lunging: a big marker flashing red and white.
+                        bool flash = Mathf.FloorToInt(Time.unscaledTime * 14f) % 2 == 0;
+                        marker.rectTransform.sizeDelta = Vector2.one * (flash ? 40f : 32f);
+                        marker.color = flash ? Color.white : new Color(1f, 0.15f, 0.1f, 1f);
+                    }
+                    else if (spiky)
+                    {
+                        marker.rectTransform.sizeDelta = Vector2.one * 16f;
+                        marker.color = new Color(1f, 0.9f, 0.3f, close ? 0.95f : 0.6f);
+                    }
+                    else if (prey && f.Trait == FishTrait.Poison && !gm.Frenzy)
+                    {
+                        marker.rectTransform.sizeDelta = Vector2.one * 16f;
+                        marker.color = new Color(0.8f, 0.4f, 1f, close ? 0.95f : 0.7f);
+                    }
+                    else
+                    {
+                        marker.rectTransform.sizeDelta = Vector2.one * (prey ? 11f : close ? 22f : 14f);
+                        marker.color = prey
+                            ? new Color(0.4f, 1f, 0.5f, close ? 0.9f : 0.5f)
+                            : new Color(1f, 0.25f, 0.2f, close ? 0.95f : 0.55f);
+                    }
                 }
             }
 

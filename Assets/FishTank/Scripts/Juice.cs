@@ -16,6 +16,9 @@ namespace FishTank
         AudioClip chompClip;
         AudioClip whooshClip;
         AudioClip deathClip;
+        AudioClip warnClip;
+        AudioClip stingClip;
+        AudioClip frenzyClip;
         Sprite bubbleSprite;
 
         const int SpeckCount = 160;
@@ -25,6 +28,9 @@ namespace FishTank
 
         float stopUntil;
         bool stopping;
+
+        /// <summary>Soft round sprite, shared with anything else that wants a bubble or a glow.</summary>
+        public static Sprite BubbleSprite { get; private set; }
 
         public static Juice Create()
         {
@@ -42,7 +48,11 @@ namespace FishTank
             chompClip = MakeChomp();
             whooshClip = MakeWhoosh();
             deathClip = MakeDeath();
+            warnClip = MakeWarn();
+            stingClip = MakeSting();
+            frenzyClip = MakeFrenzy();
             bubbleSprite = MakeBubbleSprite();
+            BubbleSprite = bubbleSprite;
             MakeSpecks();
         }
 
@@ -136,6 +146,12 @@ namespace FishTank
 
         public void Whoosh() => sfxSource.PlayOneShot(whooshClip, 0.6f);
         public void Death() => sfxSource.PlayOneShot(deathClip, 0.8f);
+        /// <summary>Two quick high blips: a predator is about to lunge.</summary>
+        public void Warn() => sfxSource.PlayOneShot(warnClip, 0.7f);
+        /// <summary>Sour buzz for poison and spikes.</summary>
+        public void Sting() => sfxSource.PlayOneShot(stingClip, 0.7f);
+        /// <summary>Rising fanfare when a feeding frenzy starts.</summary>
+        public void FrenzyStart() => sfxSource.PlayOneShot(frenzyClip, 0.8f);
 
         // ---------------------------------------------------------------- freeze-frame
 
@@ -151,7 +167,9 @@ namespace FishTank
             stopping = true;
             Time.timeScale = 0f;
             while (Time.unscaledTime < stopUntil) yield return null;
-            Time.timeScale = 1f;
+            // Stay frozen if the missions panel was opened in the meantime.
+            var gm = GameManager.Instance;
+            Time.timeScale = gm != null && gm.Paused ? 0f : 1f;
             stopping = false;
         }
 
@@ -202,6 +220,57 @@ namespace FishTank
                 data[i] = (s * 0.5f + Mathf.Sign(s) * 0.2f) * (1f - u) * attack;
             }
             return MakeClip("Death", data);
+        }
+
+        static AudioClip MakeWarn()
+        {
+            int n = (int)(SampleRate * 0.26f);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                // Two blips with a gap between them.
+                float u = i / (float)n;
+                float local = (u * 2f) % 1f;
+                float envelope = local < 0.6f ? Mathf.Sin(Mathf.PI * local / 0.6f) : 0f;
+                data[i] = Mathf.Sin(2f * Mathf.PI * 1250f * i / SampleRate) * envelope * 0.5f;
+            }
+            return MakeClip("Warn", data);
+        }
+
+        static AudioClip MakeSting()
+        {
+            int n = (int)(SampleRate * 0.3f);
+            var data = new float[n];
+            float phase = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = i / (float)n;
+                phase += 2f * Mathf.PI * Mathf.Lerp(240f, 110f, u) / SampleRate;
+                // A square wave with a fast wobble sounds suitably unpleasant.
+                float wobble = 0.6f + 0.4f * Mathf.Sin(2f * Mathf.PI * 28f * u * 0.3f);
+                data[i] = Mathf.Sign(Mathf.Sin(phase)) * 0.3f * wobble * (1f - u) * Mathf.Clamp01(u * 60f);
+            }
+            return MakeClip("Sting", data);
+        }
+
+        static AudioClip MakeFrenzy()
+        {
+            // Four rising notes, each ringing into the next.
+            float[] notes = { 392f, 523f, 659f, 784f };
+            const float step = 0.09f;
+            int n = (int)(SampleRate * (step * notes.Length + 0.35f));
+            var data = new float[n];
+            for (int k = 0; k < notes.Length; k++)
+            {
+                int start = (int)(SampleRate * step * k);
+                for (int i = start; i < n; i++)
+                {
+                    float t = (i - start) / (float)SampleRate;
+                    float tone = Mathf.Sin(2f * Mathf.PI * notes[k] * t) + 0.3f * Mathf.Sin(4f * Mathf.PI * notes[k] * t);
+                    data[i] += tone * Mathf.Exp(-7f * t) * Mathf.Clamp01(t * 200f) * 0.28f;
+                }
+            }
+            return MakeClip("Frenzy", data);
         }
 
         static AudioClip MakeClip(string name, float[] data)

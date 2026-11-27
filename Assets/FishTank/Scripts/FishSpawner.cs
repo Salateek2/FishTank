@@ -16,6 +16,13 @@ namespace FishTank
         [Tooltip("Share of fish that swim right along the sea bed, between the leaves growing there.")]
         [Range(0f, 1f)] public float bottomChance = 0.3f;
 
+        [Header("Schools")]
+        [Tooltip("Chance that a spawn turns into a whole school of small fish.")]
+        [Range(0f, 1f)] public float schoolChance = 0.1f;
+        [Tooltip("Fewest and most fish in a school.")]
+        public Vector2Int schoolSize = new Vector2Int(5, 8);
+        public int maxSchools = 2;
+
         readonly List<AIFish> spawned = new List<AIFish>();
         float nextSpawnTime;
         bool prewarmed;
@@ -79,6 +86,35 @@ namespace FishTank
             if (prefab == null) return;
             float size = prefab.baseSize * Mathf.Clamp(wanted / prefab.baseSize, 0.75f, 1.3f);
 
+            // Now and then a whole school comes through instead: easy pickings, and a combo waiting
+            // to happen. They are allowed to grow with the player so they stay worth chasing.
+            bool school = false;
+            bool pack = Fish.TraitOf(prefab.speciesName) == FishTrait.Pack;
+            if (pack)
+            {
+                // Piranhas come three or four together, but only one pack at a time.
+                school = Count(FishTrait.Pack) < 2 && Random.value < 0.6f;
+            }
+            else if (CountSchools() < maxSchools)
+            {
+                if (Fish.TraitOf(prefab.speciesName) == FishTrait.School)
+                {
+                    // Schooling species still turn up alone most of the time.
+                    school = Random.value < 0.35f;
+                }
+                else if (Random.value < schoolChance)
+                {
+                    Fish schooler = PickSchooler(all);
+                    if (schooler != null)
+                    {
+                        prefab = schooler;
+                        school = true;
+                        size = Mathf.Clamp(Random.Range(0.3f, 0.5f) * p,
+                            prefab.baseSize * 0.75f, prefab.baseSize * 2.5f);
+                    }
+                }
+            }
+
             // Enter from just off the left or right of the screen (or anywhere when pre-filling),
             // at any height the player can see, on the same Z = 0 plane the player swims on.
             bool fromLeft = Random.value < 0.5f;
@@ -106,18 +142,68 @@ namespace FishTank
             // Never drop a fish right on top of the player.
             if ((pos - centre).magnitude < 3f + size * 1.5f + p) return;
 
-            Fish fish = Instantiate(prefab, pos, Quaternion.identity, transform);
-            fish.name = prefab.speciesName;
-            fish.SetSize(size, true);
-
             // Swim across the screen, drifting a little up or down.
             float direction = anywhere ? (Random.value < 0.5f ? -1f : 1f) : (fromLeft ? 1f : -1f);
             var heading = new Vector3(direction, bottom ? 0f : Random.Range(-0.15f, 0.15f), 0f);
+            float speed = (1.2f + 0.5f * size) * Random.Range(0.8f, 1.2f);
+
+            AIFish leader = SpawnOne(prefab, pos, size, heading, speed);
+            if (!school) return;
+
+            // The rest of the school trails behind the leader in a loose cloud.
+            int followers = (pack ? Random.Range(3, 5) : Random.Range(schoolSize.x, schoolSize.y + 1)) - 1;
+            for (int i = 0; i < followers; i++)
+            {
+                var offset = new Vector3(
+                    -direction * Random.Range(0.4f, 2.6f) * size * 1.6f,
+                    Random.Range(-1f, 1f) * size * 2.2f,
+                    0f);
+
+                Vector3 at = pos + offset;
+                World.Limits(at.x, half, out float lowAt, out float highAt);
+                if (Mathf.Abs(at.x) > World.HalfWidth || highAt < lowAt + 0.6f) continue;
+                at.y = Mathf.Clamp(at.y, lowAt + 0.1f, highAt - 0.3f);
+                if ((at - centre).magnitude < 3f + size * 1.5f + p) continue;
+
+                AIFish follower = SpawnOne(prefab, at, size * Random.Range(0.85f, 1.1f), heading, speed);
+                follower.Follow(leader, offset);
+            }
+        }
+
+        AIFish SpawnOne(Fish prefab, Vector3 position, float size, Vector3 heading, float speed)
+        {
+            Fish fish = Instantiate(prefab, position, Quaternion.identity, transform);
+            fish.name = prefab.speciesName;
+            fish.SetSize(size, true);
 
             var ai = fish.gameObject.AddComponent<AIFish>();
-            float speed = (1.2f + 0.5f * size) * Random.Range(0.8f, 1.2f);
             ai.Init(heading, speed);
             spawned.Add(ai);
+            return ai;
+        }
+
+        // Schools are counted by their members, so one that has been eaten down to a straggler or
+        // two no longer stops the next one from arriving.
+        int CountSchools() => Count(FishTrait.School) / Mathf.Max(1, schoolSize.x);
+
+        int Count(FishTrait trait)
+        {
+            int members = 0;
+            foreach (var ai in spawned)
+                if (ai != null && ai.Fish.IsAlive && ai.Fish.Trait == trait) members++;
+            return members;
+        }
+
+        static Fish PickSchooler(Fish[] all)
+        {
+            Fish pick = null;
+            int seen = 0;
+            foreach (var f in all)
+            {
+                if (f == null || Fish.TraitOf(f.speciesName) != FishTrait.School) continue;
+                if (Random.Range(0, ++seen) == 0) pick = f;
+            }
+            return pick;
         }
 
         // Picks randomly among the three species whose natural size is closest to the wanted size.
