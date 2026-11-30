@@ -424,18 +424,36 @@ namespace FishTank.EditorTools
             }
         }
 
-        /// <summary>A ring of solid rocks standing on the sea bed with a hole to swim through.</summary>
-        static void Arch(Transform g, Material material, float x, float radius, float thickness)
+        /// <summary>
+        /// A ring of solid rocks standing on the sea bed with a hole to swim through. The ring is turned
+        /// about the vertical so its legs stand in front of and behind the swimming plane (Z = 0) and only
+        /// the crown crosses it: fish pass under the crown instead of being boxed in by a closed dome.
+        /// When budColors is given, coral buds grow along the top of the ring.
+        /// </summary>
+        static void Arch(Transform g, Material material, float x, float radius, float thickness,
+            Material[] budColors = null)
         {
+            const float Yaw = 60f;
             float baseY = World.Floor(x) - 1f;
+            var turn = Quaternion.Euler(0f, Yaw, 0f);
+            Vector3 Along(float angle, float lift) =>
+                new Vector3(x, baseY, 0f) + turn * new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius + lift, 0f);
+
             int count = Mathf.CeilToInt(Mathf.PI * radius / (thickness * 0.55f));
             for (int i = 0; i <= count; i++)
             {
-                float angle = Mathf.PI * i / count;
-                var p = new Vector3(x + Mathf.Cos(angle) * radius, baseY + Mathf.Sin(angle) * radius, R(-0.4f, 0.4f));
+                Vector3 p = Along(Mathf.PI * i / count, 0f) + new Vector3(R(-0.3f, 0.3f), 0f, 0f);
                 float s = thickness * R(0.9f, 1.25f);
                 SolidRock(g, material, p, new Vector3(s, s * R(0.85f, 1.1f), s * R(1f, 1.4f)),
-                    new Vector3(R(0f, 40f), R(0f, 360f), 0f));
+                    new Vector3(R(0f, 40f), Yaw + R(-20f, 20f), 0f));
+            }
+
+            if (budColors == null) return;
+            for (int i = 0; i < 8; i++)
+            {
+                Transform bud = Prim(PrimitiveType.Sphere, g, Pick(budColors),
+                    Along(R(0.2f, Mathf.PI - 0.2f), thickness * 0.45f), Vector3.one * R(0.8f, 1.8f));
+                bud.name = "Coral Bud";
             }
         }
 
@@ -769,19 +787,10 @@ namespace FishTank.EditorTools
                 Coral(g, R(40f, 112f), z, z < -3f ? R(0.5f, 0.8f) : R(0.7f, 1.5f));
             }
 
-            Arch(g, coralRock, 58f, 6.5f, 2.6f);
-            Arch(g, coralRock, 76f, 8f, 3f);
-            Arch(g, coralRock, 96f, 6f, 2.4f);
-            // Corals growing on the arches.
-            foreach (float x in new[] { 58f, 76f, 96f })
-            {
-                for (int i = 0; i < 8; i++)
-                {
-                    Transform bud = Prim(PrimitiveType.Sphere, g, Pick(coral),
-                        new Vector3(x + R(-7f, 7f), World.Floor(x) + R(5.5f, 8.5f), R(1f, 2f)), Vector3.one * R(0.8f, 1.8f));
-                    bud.name = "Coral Bud";
-                }
-            }
+            // Coral buds grow along the top of each arch.
+            Arch(g, coralRock, 58f, 6.5f, 2.6f, coral);
+            Arch(g, coralRock, 76f, 8f, 3f, coral);
+            Arch(g, coralRock, 96f, 6f, 2.4f, coral);
 
             Pearl(g, 58f, World.Floor(58f) + 3f);
             Pearl(g, 96f, World.Floor(96f) + 3f);
