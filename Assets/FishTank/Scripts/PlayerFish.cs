@@ -20,11 +20,13 @@ namespace FishTank
         public float baseSpeed = 4.5f;
         public float speedPerSize = 1.3f;
         [Tooltip("How fast the fish gets up to speed, in multiples of its top speed per second.")]
-        public float acceleration = 6f;
+        public float acceleration = 2.5f;
         [Tooltip("How fast the fish coasts to a stop when you let go.")]
-        public float braking = 3f;
+        public float braking = 1.1f;
         [Tooltip("How quickly the fish curves round to a new direction, in degrees per second.")]
-        public float turnRate = 420f;
+        public float turnRate = 300f;
+        [Tooltip("How quickly steering input is smoothed. Lower = floatier, higher = more direct.")]
+        public float steerSmoothing = 9f;
 
         [Header("Boost")]
         public float boostSpeedMultiplier = 1.9f;
@@ -35,9 +37,21 @@ namespace FishTank
         [Tooltip("Fraction of the bar given back for each fish eaten.")]
         public float boostPerMeal = 0.12f;
 
+        [Header("Jumping")]
+        [Tooltip("Upward speed needed to leap out of the water, as a fraction of normal top speed. " +
+                 "Swimming hard straight up, or boosting at an angle, is enough.")]
+        public float breachSpeed = 0.85f;
+        [Tooltip("Pull back down while out of the water, in world units per second squared.")]
+        public float gravity = 28f;
+        [Tooltip("Extra kick on leaving the water, so a breach carries a little higher.")]
+        public float breachKick = 1.15f;
+        [Tooltip("Fraction of the fall speed kept on diving back in.")]
+        public float reentryKeep = 0.75f;
+
         Fish fish;
         float headingAngle;      // direction of travel on screen: 0 = right, 90 = up
         float speed;
+        Vector2 smoothSteer;
         float boost = 1f;
         bool boosting;
         bool boostEmptied;
@@ -46,11 +60,14 @@ namespace FishTank
         bool useMouse;
         float knockedUntil;
         float slowUntil;
+        bool airborne;
 
         public float MaxSpeed => baseSpeed + speedPerSize * fish.Size;
         public bool IsBoosting => boosting;
         /// <summary>How full the boost bar is, 0..1.</summary>
         public float Boost01 => boost;
+        /// <summary>True while the fish is in the air after leaping out of the water.</summary>
+        public bool IsAirborne => airborne;
 
         void Awake()
         {
@@ -81,6 +98,7 @@ namespace FishTank
             if (gm == null || !fish.IsAlive)
             {
                 boosting = false;
+                airborne = false;
                 speed = 0f;
                 return;
             }
@@ -88,13 +106,25 @@ namespace FishTank
             if (gm.Paused) return;
 
             float dt = Time.deltaTime;
+            if (airborne)
+            {
+                UpdateAirborne(gm, dt);
+                return;
+            }
+
             bool playing = gm.State == GameState.Playing;
             float max = MaxSpeed;
             if (Time.time < slowUntil) max *= 0.6f;
             if (gm.Frenzy) max *= 1.15f;
 
             // x = right on screen, y = up; length 0..1 is how hard the player is pushing.
-            Vector2 steer = playing && Time.time >= knockedUntil ? ReadSteer() : Vector2.zero;
+            Vector2 rawSteer = playing && Time.time >= knockedUntil ? ReadSteer() : Vector2.zero;
+
+            // Ease the input in and out so taps, key presses and the mouse reaching the fish never
+            // switch the swimming on and off abruptly. A knock-back cuts it at once.
+            if (Time.time < knockedUntil) smoothSteer = Vector2.zero;
+            else smoothSteer = Vector2.Lerp(smoothSteer, rawSteer, 1f - Mathf.Exp(-steerSmoothing * dt));
+            Vector2 steer = smoothSteer;
             float push = steer.magnitude;
 
             UpdateBoost(gm, playing && push > 0.05f, dt);
@@ -103,13 +133,19 @@ namespace FishTank
             if (push > 0.05f)
             {
                 float wanted = Mathf.Atan2(steer.y, steer.x) * Mathf.Rad2Deg;
-                headingAngle = Mathf.MoveTowardsAngle(headingAngle, wanted, turnRate * dt);
+                // Turn a bit slower while barely pushing so a gentle drift doesn't whip round.
+                float turnScale = Mathf.Lerp(0.4f, 1f, Mathf.Clamp01(push * 1.5f));
+                headingAngle = Mathf.MoveTowardsAngle(headingAngle, wanted, turnRate * turnScale * dt);
             }
 
             float topSpeed = max * (boosting ? boostSpeedMultiplier : 1f);
-            float wantSpeed = push > 0.05f ? topSpeed * Mathf.Max(push, boosting ? 1f : 0f) : 0f;
+            float wantSpeed = topSpeed * Mathf.Max(push < 0.05f ? 0f : push, boosting ? 1f : 0f);
+            // Ease the speed towards the target: quick to build, slow to bleed off, so the fish glides.
             float rate = wantSpeed > speed ? acceleration : braking;
-            speed = Mathf.MoveTowards(speed, wantSpeed, max * rate * dt);
+            float ease = 1f - Mathf.Exp(-rate * dt);
+            speed = Mathf.Lerp(speed, wantSpeed, ease);
+            // Stops the long exponential tail from creeping forever.
+            if (wantSpeed <= 0f && speed < 0.05f) speed = 0f;
 
             float rad = headingAngle * Mathf.Deg2Rad;
             var heading = new Vector3(Mathf.Cos(rad), Mathf.Sin(rad), 0f);
@@ -122,15 +158,73 @@ namespace FishTank
             }
 
             Vector3 pos = fish.Position + fish.Velocity * dt;
+            float half = fish.Size * 0.5f;
+
+            // Fast enough on the way up and the fish bursts out through the surface.
+            if (playing && CanBreach(pos.x, half) && pos.y > World.TopY - half &&
+                fish.Velocity.y >= breachSpeed * MaxSpeed)
+            {
+                airborne = true;
+                boosting = false;
+                fish.Velocity *= breachKick;
+                gm.OnPlayerSplash(new Vector3(pos.x, World.TopY, 0f), fish.Velocity.magnitude / MaxSpeed);
+                transform.position = pos;
+                return;
+            }
 
             // Stay in the water: between the sea bed and the surface (or the cave roof), always on the
             // Z = 0 plane. Slopes are slid along; cliffs and the island's flanks are walls.
-            float half = fish.Size * 0.5f;
             pos = World.Constrain(fish.Position, pos, half, out _);
 
             // Rocks that reach the swimming plane are solid: the fish slides round or over them.
             pos = Rock.PushOut(pos, fish.Radius);
             pos = World.Constrain(pos, pos, half, out _);
+            transform.position = pos;
+        }
+
+        /// <summary>Open sky above: not under the island's rock or a shore.</summary>
+        static bool CanBreach(float x, float half) =>
+            World.Ceiling(x) > World.TopY + 50f && World.Floor(x) < World.TopY - half * 2f;
+
+        // Out of the water: no swimming, just a ballistic arc. The nose follows the flight path, so the
+        // fish tips over at the top and dives back in head first.
+        void UpdateAirborne(GameManager gm, float dt)
+        {
+            boosting = false;
+            float half = fish.Size * 0.5f;
+            Vector3 from = fish.Position;
+            Vector3 v = fish.Velocity + Vector3.down * (gravity * dt);
+            Vector3 pos = from + v * dt;
+            pos.z = 0f;
+            pos.x = Mathf.Clamp(pos.x, -World.HalfWidth, World.HalfWidth);
+
+            if (pos.y <= World.TopY - half && World.IsOpen(pos.x, World.TopY - half, half))
+            {
+                // Splash down and swim on in the direction of the dive.
+                airborne = false;
+                pos.y = World.TopY - half;
+                v *= reentryKeep;
+                speed = v.magnitude;
+                if (speed > 1e-3f) headingAngle = Mathf.Atan2(v.y, v.x) * Mathf.Rad2Deg;
+                gm.OnPlayerSplash(new Vector3(pos.x, World.TopY, 0f), speed / MaxSpeed);
+            }
+            else
+            {
+                // Coming down on dry land (the island over the cave, a beach): bounce off towards the water.
+                bool island = World.InCave(pos.x);
+                float landTop = island ? World.IslandTop(pos.x) : World.Floor(pos.x);
+                if (!CanBreach(pos.x, half) && pos.y - half * 0.5f < landTop)
+                {
+                    float away = island
+                        ? Mathf.Sign(pos.x - (World.CaveMin + World.CaveMax) * 0.5f)
+                        : -Mathf.Sign(pos.x);
+                    v.x = away * Mathf.Max(Mathf.Abs(v.x) * 0.5f, 4f);
+                    v.y = Mathf.Max(v.y, 3f);
+                    pos = from;
+                }
+            }
+
+            fish.Velocity = v;
             transform.position = pos;
         }
 
@@ -227,10 +321,15 @@ namespace FishTank
                     Vector2 delta = m.position.ReadValue() - (Vector2)fishOnScreen;
                     float unit = Screen.height * 0.5f / Mathf.Max(0.1f, ViewHalfHeight());   // pixels per world unit
                     Vector2 world = delta / unit;
-                    float dead = 0.6f * fish.Size;
+                    float dead = 0.3f * fish.Size;
                     float distance = world.magnitude;
                     if (distance > dead)
-                        return world / distance * Mathf.Clamp01((distance - dead) / (fish.Size * 2f) + 0.25f);
+                    {
+                        // Starts from zero at the edge of the dead zone and builds smoothly, so the fish
+                        // eases to a halt on the cursor instead of lurching on and off.
+                        float t = Mathf.Clamp01((distance - dead) / (fish.Size * 3f));
+                        return world / distance * (t * t * (3f - 2f * t));
+                    }
                 }
             }
 
