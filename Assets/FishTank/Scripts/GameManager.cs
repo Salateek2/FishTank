@@ -427,6 +427,19 @@ namespace FishTank
                 backwards * (Player.Size * 3f));
         }
 
+        /// <summary>The player leapt out of or dived back into the water; <paramref name="strength"/> ~1 is a normal leap.</summary>
+        public void OnPlayerSplash(Vector3 at, float strength)
+        {
+            strength = Mathf.Clamp(strength, 0.5f, 2.5f);
+            juice.Whoosh();
+            float size = Player.Size;
+            // Spray just under the surface, thrown out to both sides.
+            for (int side = -1; side <= 1; side += 2)
+                juice.Bubbles(at + new Vector3(side * size * 0.3f, -0.3f * size, 0f), Mathf.RoundToInt(5 * strength),
+                    size * 0.12f, new Vector3(side * size * 4f * strength, -size, 0f));
+            if (cameraRig != null) cameraRig.Shake(0.12f * strength);
+        }
+
         public void OnPlayerDashTrail(Vector3 backwards)
         {
             juice.Bubbles(Player.Position + backwards * (Player.Size * 0.4f), 1, Player.Size * 0.08f);
