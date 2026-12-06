@@ -30,7 +30,7 @@ namespace FishTank.EditorTools
         const string PlayerSpecies = "Clownfish";
 
         // Raise this whenever the generated scenery changes: the scene is then rebuilt automatically.
-        const int SceneVersion = 3;
+        const int SceneVersion = 4;
         const string SceneVersionPath = "UserSettings/FishTankSceneVersion.txt";
 
         static readonly Color WaterColor = new Color(0.04f, 0.33f, 0.52f);

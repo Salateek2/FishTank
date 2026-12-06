@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace FishTank
 {
@@ -15,8 +16,7 @@ namespace FishTank
         public Color darkAmbient = new Color(0.05f, 0.07f, 0.14f);
         public Color darkWater = new Color(0.005f, 0.02f, 0.06f);
 
-        [Tooltip("How far behind the swimming plane the sky backdrop hangs. Anything further back is " +
-                 "hidden by the sky where it rises above the water line.")]
+        [Tooltip("How far behind the swimming plane the sky backdrop hangs.")]
         public float skyDistance = 72f;
 
         Camera cam;
@@ -40,11 +40,15 @@ namespace FishTank
             MakeSky();
         }
 
-        // Crystal-blue sky above the water line; the shader keeps it clear of the underwater fog.
+        // Sea, sun, clouds and gulls above the water line; the shader keeps it clear of the underwater fog.
         void MakeSky()
         {
             var shader = Resources.Load<Shader>("FishTankSky");
             if (shader == null) return;
+
+            // The sky reads the depth buffer to tell near scenery above the water (kept) from far-off
+            // or underwater scenery seen from above (painted over).
+            cam.GetUniversalAdditionalCameraData().requiresDepthTexture = true;
 
             var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
             go.name = "Sky";
