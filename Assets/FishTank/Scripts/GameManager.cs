@@ -33,11 +33,14 @@ namespace FishTank
         public float comboWindow = 2.5f;
         public int maxCombo = 8;
         public int startLives = 3;
-        public int maxLives = 5;
+        [Tooltip("Missions can win lives back, but never more than this.")]
+        public int maxLives = 3;
         public float respawnDelay = 1.2f;
         public float respawnInvulnerability = 2.5f;
         [Tooltip("Fraction of the player's size lost every time it is eaten.")]
-        [Range(0f, 0.5f)] public float deathShrink = 0.12f;
+        [Range(0f, 0.5f)] public float deathShrink = 0.25f;
+        [Tooltip("Fraction of the frenzy bar lost every time the player is eaten.")]
+        [Range(0f, 1f)] public float deathFrenzyLoss = 0.5f;
 
         [Header("Levels")]
         [Tooltip("Sizes at which the player levels up, smallest first (up to four).")]
@@ -77,7 +80,7 @@ namespace FishTank
 
         [Header("Missions")]
         [Tooltip("An extra life for every this many missions finished.")]
-        public int missionsPerLife = 3;
+        public int missionsPerLife = 5;
 
         [Header("Exploring")]
         [Tooltip("Score for swimming into a zone for the first time.")]
@@ -396,8 +399,8 @@ namespace FishTank
             hud.Popup(at, "+" + treasure.points, GoldColor, treasure.big ? 1.8f : 1.1f);
             if (treasure.big)
             {
-                // Every chest holds a power-up.
-                var powerUp = (PowerUp)Random.Range(0, 3);
+                // Every chest holds a power-up, but never a shield: those are only earned by missions.
+                var powerUp = Random.value < 0.5f ? PowerUp.Magnet : PowerUp.Rush;
                 GrantPowerUp(powerUp);
                 hud.Banner("TREASURE CHEST  +" + treasure.points, PowerUpHint(powerUp));
                 if (cameraRig != null) cameraRig.Shake(0.4f);
@@ -710,10 +713,15 @@ namespace FishTank
             comboCount = 0;
             comboExpiresAt = 0f;
             magnetUntil = rushUntil = 0f;
+            frenzyMeter *= 1f - deathFrenzyLoss;
 
             // Being eaten costs some of what you have grown, as well as a life.
             if (Lives > 0)
+            {
                 Player.SetSize(Mathf.Max(startSize, Player.TargetSize * (1f - deathShrink)), true);
+                hud.Popup(Player.Position + Vector3.up * Player.Size, Lives == 1 ? "-1 LIFE\nLAST LIFE!" : "-1 LIFE",
+                    DangerColor, 1.6f);
+            }
             RefreshHud();
 
             juice.Death();
