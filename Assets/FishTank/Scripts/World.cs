@@ -71,7 +71,8 @@ namespace FishTank
         public static float IslandTop(float x)
         {
             float t = Mathf.InverseLerp(CaveMin, CaveMax, x);
-            return TopY + 2f + 8f * Mathf.Pow(Mathf.Sin(Mathf.PI * t), 0.7f);
+            // Sin(PI) comes out a hair below zero, and Pow of a negative number is NaN: clamp it.
+            return TopY + 2f + 8f * Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * t)), 0.7f);
         }
 
         /// <summary>

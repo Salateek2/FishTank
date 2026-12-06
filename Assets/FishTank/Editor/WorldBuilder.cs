@@ -340,14 +340,18 @@ namespace FishTank.EditorTools
         {
             Transform g = Group("Island");
             AddMesh("Cave Roof", g, darkRock,
-                RockSlab(World.CaveMin, World.CaveMax, World.Ceiling, World.IslandTop, -5f, 5.5f));
+                RockSlab(World.CaveMin, World.CaveMax,
+                    // Right on the ends the cave is "open", with the ceiling far up in the sky.
+                    x => World.Ceiling(Mathf.Clamp(x, World.CaveMin + 0.01f, World.CaveMax - 0.01f)),
+                    World.IslandTop, -5f, 5.5f));
             AddMesh("Cave Back", g, darkRock,
-                RockSlab(World.CaveMin, World.CaveMax, x => World.Floor(x) - 4f, World.IslandTop, 5f, 80f));
+                // Not too deep: above the water the sky paints over anything further back than about Z = 17.
+                RockSlab(World.CaveMin, World.CaveMax, x => World.Floor(x) - 4f, World.IslandTop, 5f, 15f));
 
             for (int i = 0; i < 9; i++)
             {
                 float x = R(World.CaveMin + 6f, World.CaveMax - 6f);
-                Palm(g, new Vector3(x, World.IslandTop(x) - 0.3f, R(0f, 45f)));
+                Palm(g, new Vector3(x, World.IslandTop(x) - 0.3f, R(1f, 12f)));
             }
         }
 
@@ -355,7 +359,12 @@ namespace FishTank.EditorTools
         {
             Transform g = Group("Surface");
             Material water = Clear("WaterSurface", new Color(0.7f, 0.93f, 1f, 0.38f));
-            Prim(PrimitiveType.Plane, g, water, new Vector3(0f, World.TopY, 60f), new Vector3(110f, 1f, 45f),
+            // Only seen from underneath: from above the water the sky shader paints the sea's surface.
+            water.SetFloat("_Cull", (float)CullMode.Back);
+            EditorUtility.SetDirty(water);
+            // From the swimming plane back only: in front of it, it would hang between the camera and
+            // the sky like a pale film over everything above the water.
+            Prim(PrimitiveType.Plane, g, water, new Vector3(0f, World.TopY, 150f), new Vector3(110f, 1f, 30f),
                 new Vector3(180f, 0f, 0f));
 
             // Shafts of sunlight slanting down through the sunlit zones.
@@ -1076,14 +1085,15 @@ namespace FishTank.EditorTools
             PlaceModel("Dock_Long.fbx", g, new Vector3(229f, World.TopY - 1.2f, 3f), 18f, true);
             PlaceModel("Boat.fbx", g, new Vector3(217f, World.TopY - 0.7f, 5f), 9f, true);
 
+            // Above the water only what stands near the front is drawn; further back the sky takes over.
             for (int i = 0; i < 26; i++)
             {
-                float x = R(238f, 330f), z = R(-2f, 60f);
+                float x = R(238f, 330f), z = R(-2f, 15f);
                 Palm(g, G(x, z, -0.3f));
             }
             for (int i = 0; i < 12; i++)
             {
-                float x = R(240f, 320f), z = R(0f, 50f);
+                float x = R(240f, 320f), z = R(0f, 15f);
                 float s = R(1.5f, 5f);
                 Prim(PrimitiveType.Sphere, g, rock, G(x, z), new Vector3(s * 1.3f, s, s), new Vector3(0f, R(0f, 360f), 0f));
             }
