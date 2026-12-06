@@ -14,7 +14,7 @@ Eat fish **smaller** than you. Steer clear of anything **bigger**. Each fish you
 
 **MINNOW → SWIMMER → HUNTER → BRUISER → APEX**
 
-You have a few lives. Every time something bigger catches you, you lose one.
+You have a few lives. Every time something bigger catches you, you lose one, shrink back a good bit and lose half your frenzy bar. Every 5 missions wins a lost life back.
 
 ![Exploring the shipwreck](Media/boat.gif)
 
@@ -49,9 +49,10 @@ Eat fish quickly one after another to build a **combo**. Combos fill the **FRENZ
 ### 💰 Treasure and power-ups
 There are **61 treasure chests** hidden around the ocean. Open them to find power-ups:
 
-- **SHIELD**: a bubble that protects you from one hit
 - **MAGNET**: pulls nearby food towards you for a few seconds
 - **RUSH**: unlimited boost for a few seconds
+
+Missions can also reward a **SHIELD**: a bubble that protects you from one hit.
 
 Find every chest to become a **Master Explorer**.
 
